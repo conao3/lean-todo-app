@@ -21,24 +21,30 @@ frontend/   TanStack Start + React: UI and HTTP
 backend/    Lean 4 (lake): defines the Todo state machine and proves its invariants
 ```
 
-The Todo list state and each operation (add / toggle / remove) are defined as a state machine in Lean 4, and the property "no operation ever reaches an invalid state" is proved. The Lean core is exposed as a JSON one-shot CLI; a TanStack Start server function spawns it, so only the proven transition function mutates state. The frontend displays state and issues commands.
+The Lean 4 state machine defines add, toggle, remove, and clear-completed. Starting from a valid state, each operation preserves the ID invariant. A one-shot JSON CLI validates the input and runs the transition. The TanStack Start server serializes commands against the latest successful state, and the frontend displays that state with All, Active, and Completed views.
+
+The web app keeps one list in memory per server process. It is neither user-specific nor stored on disk, and restarting the process empties it.
 
 ## Proven properties
 
-The invariant `Valid` says every todo id is `< nextId` and ids are unique (so deleted ids are never reused).
+The invariant `Valid` requires unique todo IDs and requires every ID to be below `nextId`. Add increments `nextId`, and all other commands leave it unchanged, so deleted IDs are not reused within a list’s history.
 
 ```
 -- Safety: every operation preserves the Valid invariant
-empty_valid / add_valid / toggle_valid / remove_valid / step_valid
+empty_valid / add_valid / toggle_valid / remove_valid / clearCompleted_valid / step_valid
 
 -- Functional correctness
-add_length       (l.add title).items.length = l.items.length + 1
-toggle_length    toggle preserves the item count
-remove_removes   the removed id is gone from the list
+add_length               (l.add title).items.length = l.items.length + 1
+toggle_length            toggle preserves the item count
+remove_removes           the removed ID is gone from the list
+clearCompleted_mem       exactly the active items remain
+clearCompleted_sublist   remaining items keep their relative order
+clearCompleted_nextId    the next ID is unchanged
 
 -- Algebraic properties
-toggle_involutive  toggling the same id twice returns the original list
-remove_idempotent  removing twice equals removing once
+toggle_involutive          toggling the same ID twice returns the original list
+remove_idempotent          removing twice equals removing once
+clearCompleted_idempotent  clearing twice equals clearing once
 ```
 
 `lake build` succeeding means these hold for all inputs, checked at compile time.
@@ -64,7 +70,9 @@ lake build
 
 ```sh
 cd frontend
-npm run dev      # http://localhost:3000
+npm ci
+npm test
+npm run test:cli # uses the executable built in backend/
 npm run build
-npm run test
+npm run dev      # http://localhost:3000
 ```

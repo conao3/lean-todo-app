@@ -15,3 +15,5 @@ jobs:
       - uses: leanprover/lean-action@v1.7.1
         with:
           lake-package-directory: backend
+      - name: Test the Lean CLI
+        run: node --test frontend/scripts/todo-cli-check.mjs
