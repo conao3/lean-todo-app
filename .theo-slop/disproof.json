@@ -1,0 +1,51 @@
+{
+  "stage": 2,
+  "base": "ff5a6644af0b117fe05b1915fee91a5082b4a742",
+  "findings": [
+    {
+      "id": "A1",
+      "status": "survived",
+      "title": "CI silently omits both integration cases",
+      "evidence": "In a clean frontend archive with Node 24.22.3, npm ci and npm test gave 10 passes and 2 skips. The binary at ../backend/.lake/build/bin/todo is absent. contract.test.ts:11-12 gates lines 43 and 81 on its existence. The SQLite field test still runs.\n\nfrontend_ci.yml never builds Lean. lean_action_ci.yml builds in a separate job and invokes only scripts/todo-cli-check.mjs. Its CLI restore and malformed-input tests never reopen openDatabase through createTodoStore or compare parseCommand with Lean. No artifact transfer or npm script joins the jobs. Stage 1's local 12 passes therefore do not establish CI coverage. Require the binary in a combined integration run and retain the CLI and frontend checks."
+    },
+    {
+      "id": "A2",
+      "status": "survived",
+      "title": "REPLACE defeats the singleton counter invariant",
+      "evidence": "Tested exported ddl from frontend/src/server/ddl.gen.ts in Node DatabaseSync(':memory:') with default recursive_triggers=0. After UPDATE todo_state SET nextId=3 and INSERT INTO todos VALUES(2,'x',0,0), decreasing UPDATE and explicit DELETE both failed as expected. REPLACE INTO todo_state VALUES(1,0) succeeded. Executing ddl again still left nextId=0 with id=2.\n\nLeanTodo/Persistence.lean defines state_update and state_delete. Replacement inserts after an implicit delete that skips the delete trigger under this setting. contract.test.ts covers only the explicit operations. The normal persistence.ts save uses UPDATE, so the failure requires a different writer. On reopen, the nonempty snapshot takes --restore through restore, verified and Basic.lean's ids_lt, where 2 < 0 fails. Lake was unavailable here, so this last step was checked in source. Preserve INSERT OR IGNORE initialization on existing databases, generated contract parity and the public save interface."
+    },
+    {
+      "id": "A3",
+      "status": "survived",
+      "title": "Exhausted IDs leave Add enabled",
+      "evidence": "In a temporary jsdom Vitest case, parseLeanResponse accepted an empty list at MAX_ID. Rendered TodoPage with createTodoStore initialized to that state. Add was enabled. Submitting x called apply, never reached the runner spy, showed 'Please try again' and left Add enabled. Both existing UI tests and this probe passed.\n\nroutes/index.tsx supplies getTodos data and dispatches via applyCommand in server/todo.ts. Schema.identifier allows equality, while todo-store.ts and Json.lean reject add there. scripts/todo-cli-check.mjs tests that rejection. TodoPage.tsx:19,47,64-71 checks count alone. This rare restored state is valid and removing items cannot lower nextId. Guard both submit and controls, distinguish exhaustion from temporary capacity and retain other commands."
+    }
+  ],
+  "counts": {
+    "survived": 3,
+    "disproved": 0,
+    "vetoed": 0
+  },
+  "supplemental": [
+    {
+      "id": "CI1",
+      "status": "survived",
+      "title": "Conditional frontend step savings",
+      "evidence": "Timed the frontend_ci.yml commands in the clean archive. npm ci took 3.899 s, npm test 1.610 s and npm run build 1.225 s, totaling 6.734 s before diff overhead. No frontend build or test reads root README.md, docs/assets/ or images/. Commits 3f7919c and 84e217c are examples of eligible changes. Only skip those steps for a complete diff confined to those paths. Check both sides of renames, preserve the job and run normally for manual, mixed or uncertain changes. This is local work avoided, not a measured hosted Node 26 net gain."
+    },
+    {
+      "id": "CI2",
+      "status": "disproved",
+      "title": "Install flag change",
+      "evidence": "The three pairs in ci-wins.md include a slowdown and a median paired saving of only 0.145 s. Disabling audit also changes behavior. Reject."
+    },
+    {
+      "id": "P1",
+      "status": "survived",
+      "title": "SQLite toggle save at capacity only",
+      "evidence": "Repeated the 10wh.md harness on Node 24.22.3 with one warmup pair and 12 alternating AB/BA pairs. Eleven toggles per batch on 1000 rows gave median batch times of 23.371 ms full and 0.163 ms selective. Median paired ratio was 147.26x, minimum 101.33x. Ordered rows and nextId matched after each batch. This only verifies the in-memory save cost. No end-to-end or disk speedup is established.\n\npersistence.ts currently rewrites all rows. openDatabase reads by position without retaining gaps, and getState and apply expose mutable objects. A caller could mutate a retained reference, hiding a change from comparison. Do not assume a trusted prior state from object identity. Require an independent committed snapshot and dense positions, unchanged size, order, IDs, titles and nextId, with full save fallback. Preserve BEGIN IMMEDIATE, data_version checks, rollback and restart behavior. No general replacement for save is approved."
+    }
+  ],
+  "victim_sleep_veto": [],
+  "api_changes": []
+}
