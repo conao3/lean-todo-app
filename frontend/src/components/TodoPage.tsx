@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { MAX_TITLE_LENGTH, MAX_TODOS, isValidTitle, normalizeTitle, type Command, type TodoList } from '#/todo'
+import { MAX_ID, MAX_TITLE_LENGTH, MAX_TODOS, isValidTitle, normalizeTitle, type Command, type TodoList } from '#/todo'
 
 const filters = ['All', 'Active', 'Completed'] as const
 type Filter = typeof filters[number]
@@ -16,7 +16,11 @@ export function TodoPage({ initialList, onCommand }: {
   const inFlight = useRef(false)
   const input = useRef<HTMLInputElement>(null)
 
-  const listFull = list.items.length >= MAX_TODOS
+  const addLimit = list.nextId === MAX_ID
+    ? 'No more todo IDs are available.'
+    : list.items.length >= MAX_TODOS
+      ? 'Remove a todo before adding another.'
+      : ''
   const completedCount = list.items.filter((todo) => todo.done).length
   const shown = list.items.filter((todo) => filter === 'All' || todo.done === (filter === 'Completed'))
 
@@ -44,7 +48,7 @@ export function TodoPage({ initialList, onCommand }: {
 
       <form className="mt-6" onSubmit={(event) => {
         event.preventDefault()
-        if (inFlight.current || listFull) return
+        if (inFlight.current || !!addLimit) return
         const normalized = normalizeTitle(title)
         if (!isValidTitle(normalized)) {
           setError(`Enter a todo title between 1 and ${MAX_TITLE_LENGTH} characters.`)
@@ -61,14 +65,14 @@ export function TodoPage({ initialList, onCommand }: {
             className="min-w-0 flex-1 rounded border px-3 py-2"
             value={title}
             onChange={(event) => setTitle(event.target.value)}
-            readOnly={busy || listFull}
+            readOnly={busy || !!addLimit}
           />
-          <button className="rounded bg-black px-4 py-2 text-white disabled:opacity-50" type="submit" disabled={busy || listFull}>
+          <button className="rounded bg-black px-4 py-2 text-white disabled:opacity-50" type="submit" disabled={busy || !!addLimit}>
             Add
           </button>
         </div>
       </form>
-      {listFull && <p className="mt-2 text-sm text-gray-600">Remove a todo before adding another.</p>}
+      {addLimit && <p className="mt-2 text-sm text-gray-600">{addLimit}</p>}
       {error && <p className="mt-2 text-sm text-red-700" role="alert">{error}</p>}
 
       <div className="mt-6 flex flex-wrap items-end justify-between gap-3">

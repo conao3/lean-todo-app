@@ -6,7 +6,14 @@ import { expect, test } from 'vitest'
 import { ddl } from '#/server/ddl.gen'
 import { openDatabase } from '#/server/persistence'
 import { createTodoStore, runTodoExecutable } from '#/server/todo-store'
-import { parseCommand, parseLeanResponse, type Command, type Request, type Response } from '#/todo'
+import {
+  MAX_TODOS,
+  parseCommand,
+  parseLeanResponse,
+  type Command,
+  type Request,
+  type Response,
+} from '#/todo'
 
 const binary = resolve('../backend/.lake/build/bin/todo')
 const integration = test.skipIf(!existsSync(binary))
@@ -35,6 +42,9 @@ test('SQLite enforces the fields and ordering of a verified snapshot', () => {
     expect(() => db.exec('UPDATE todos SET id = 3')).toThrow()
     expect(() => db.exec('UPDATE todo_state SET nextId = 0')).toThrow()
     expect(() => db.exec('DELETE FROM todo_state')).toThrow()
+    expect(() => db.exec('REPLACE INTO todo_state VALUES (1, 0)')).toThrow()
+    db.exec(ddl)
+    expect(db.prepare('SELECT nextId FROM todo_state').get()?.nextId).toBe(3)
   } finally {
     db.close()
   }
@@ -97,5 +107,49 @@ integration('the TypeScript guards and Lean CLI reject the same malformed payloa
     const response: Response = JSON.parse(stdout)
     expect(response.ok).toBe(false)
     expect(() => parseLeanResponse(stdout)).toThrow()
+  }
+})
+
+integration('capacity toggles preserve rows and track only committed values', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lean-todo-'))
+  const path = join(dir, 'state.sqlite')
+  const setup = new DatabaseSync(path)
+  setup.exec(ddl)
+  setup.exec(`CREATE TRIGGER prevent_rewrite BEFORE DELETE ON todos
+    WHEN OLD.title = 'locked' BEGIN SELECT RAISE(ABORT, 'rewrite'); END`)
+  setup.close()
+  let db = openDatabase(path, binary)
+  try {
+    const items = Array.from({ length: MAX_TODOS }, (_, id) => ({
+      id,
+      title: 'locked',
+      done: false,
+    }))
+    const state = { items, nextId: MAX_TODOS }
+    db.save(state)
+    items[0].done = true
+    db.save(state)
+    items[1].title = 'changed'
+    items[0].done = false
+    expect(() => db.save(state)).toThrow('rewrite')
+    items[1].title = 'locked'
+    db.save(state)
+    db.close()
+    db = openDatabase(path, binary)
+    expect(db.initial).toEqual(state)
+    db.initial.items[1].done = true
+    db.save(db.initial)
+    const writer = new DatabaseSync(path)
+    try {
+      expect(writer.prepare('SELECT done FROM todos WHERE id = 1').get()?.done).toBe(1)
+      writer.exec('UPDATE todos SET done = 0 WHERE id = 1')
+      db.initial.items[2].done = true
+      expect(() => db.save(db.initial)).toThrow('changed externally')
+    } finally {
+      writer.close()
+    }
+  } finally {
+    db.close()
+    rmSync(dir, { recursive: true, force: true })
   }
 })

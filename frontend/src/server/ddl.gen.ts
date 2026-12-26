@@ -3,7 +3,7 @@ export const ddl = `CREATE TABLE IF NOT EXISTS todo_state (
   singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
   nextId INTEGER NOT NULL CHECK (nextId BETWEEN 0 AND 9007199254740991)
 ) STRICT;
-INSERT OR IGNORE INTO todo_state VALUES (1, 0);
+INSERT OR IGNORE INTO todo_state SELECT 1, 0 WHERE NOT EXISTS (SELECT 1 FROM todo_state);
 CREATE TABLE IF NOT EXISTS todos (
   id INTEGER NOT NULL PRIMARY KEY CHECK (id BETWEEN 0 AND 9007199254740991),
   title TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 200
@@ -19,6 +19,9 @@ WHEN NEW.id >= (SELECT nextId FROM todo_state)
 BEGIN SELECT RAISE(ABORT, 'id out of range'); END;
 CREATE TRIGGER IF NOT EXISTS state_delete BEFORE DELETE ON todo_state
 BEGIN SELECT RAISE(ABORT, 'nextId is required'); END;
+CREATE TRIGGER IF NOT EXISTS state_insert BEFORE INSERT ON todo_state
+WHEN NEW.nextId < (SELECT nextId FROM todo_state)
+BEGIN SELECT RAISE(ABORT, 'nextId cannot decrease'); END;
 CREATE TRIGGER IF NOT EXISTS state_update BEFORE UPDATE OF nextId ON todo_state
 WHEN NEW.nextId < OLD.nextId
 BEGIN SELECT RAISE(ABORT, 'nextId cannot decrease'); END;`

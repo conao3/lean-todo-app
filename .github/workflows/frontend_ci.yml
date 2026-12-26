@@ -23,11 +23,35 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Check for documentation-only changes
+        id: changes
+        working-directory: .
+        if: github.event_name != 'workflow_dispatch'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # For pull requests HEAD is the merge commit. Include both paths of renames.
+          if [[ -n "$BASE" ]] && git diff --quiet --no-renames "$BASE" HEAD -- . \
+            ':(exclude)README.md' ':(exclude)docs/assets/**' ':(exclude)images/**'; then
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-node@v7.2.0
+        if: steps.changes.outputs.docs_only != 'true'
         with:
           node-version: 26
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - run: npm ci
-      - run: npm test
-      - run: npm run build
+      - uses: leanprover/lean-action@v1.8.0
+        if: steps.changes.outputs.docs_only != 'true'
+        with:
+          lake-package-directory: backend
+      - name: Test the frontend with the Lean CLI and build
+        if: steps.changes.outputs.docs_only != 'true'
+        run: |
+          test -x ../backend/.lake/build/bin/todo
+          npm ci
+          npm run check:contract
+          npm test
+          npm run build

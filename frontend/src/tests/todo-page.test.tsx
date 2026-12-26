@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { TodoPage } from '#/components/TodoPage'
-import type { Command, TodoList } from '#/todo'
+import { MAX_ID, type Command, type TodoList } from '#/todo'
 
 afterEach(cleanup)
 
@@ -53,4 +53,20 @@ test('keeps the draft after a failure and clears it only after a successful retr
   await screen.findByRole('checkbox', { name: 'Read' })
   expect(input.value).toBe('')
   expect(screen.queryByRole('alert')).toBeNull()
+})
+
+test('exhausted IDs block submission even after removing the last todo', async () => {
+  const list = { items: [{ id: 0, title: 'Read', done: false }], nextId: MAX_ID }
+  const run = vi.fn().mockResolvedValue({ items: [], nextId: MAX_ID })
+  render(<TodoPage initialList={list} onCommand={run} />)
+  const input = screen.getByRole('textbox') as HTMLInputElement
+  expect(input.readOnly).toBe(true)
+  fireEvent.change(input, { target: { value: 'Write' } })
+  fireEvent.submit(input.form!)
+  expect(run).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Remove Read' }))
+  await waitFor(() => expect(screen.queryByRole('checkbox')).toBeNull())
+  expect(run).toHaveBeenCalledExactlyOnceWith({ type: 'remove', id: 0 })
+  expect(screen.getByText('No more todo IDs are available.')).toBeTruthy()
+  expect((screen.getByRole('button', { name: 'Add' }) as HTMLButtonElement).disabled).toBe(true)
 })
