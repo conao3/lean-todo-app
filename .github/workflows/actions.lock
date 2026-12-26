@@ -6,6 +6,7 @@ workflows:
     '.github/workflows/frontend_ci.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-node@v7.2.0'
+        - 'leanprover/lean-action@v1.8.0'
     '.github/workflows/lean_action_ci.yml':
         - 'actions/checkout@v7.0.1'
         - 'leanprover/lean-action@v1.8.0'
