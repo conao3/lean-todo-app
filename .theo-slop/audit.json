@@ -1,0 +1,35 @@
+{
+  "base": "d6b4c9037e815abe935807512eca8081b44569d8",
+  "stage": 1,
+  "findings": [
+    {
+      "id": "A1",
+      "category": "coverage",
+      "location": "frontend/src/tests/contract.test.ts:12,43,81",
+      "evidence": "Run npm ci and npm test in a fresh frontend archive. Vitest reports 10 passed and 2 skipped. With lake build in backend, all 12 pass.",
+      "impact": "frontend_ci lacks the executable and lean_action_ci runs only the Node CLI suite after building. Neither exercises the restart and guard parity integration tests.",
+      "suggestion": "Run the integration cases in a job with both dependencies and the executable. Require the binary in that job."
+    },
+    {
+      "id": "A2",
+      "category": "persistence",
+      "location": "backend/LeanTodo/Persistence.lean:57-61",
+      "reproduction": "Apply generated ddl in a default Node DatabaseSync(':memory:') then execute UPDATE todo_state SET nextId=3; INSERT INTO todos VALUES(2,'x',0,0); REPLACE INTO todo_state VALUES(1,0);",
+      "evidence": "SELECT nextId,id FROM todo_state,todos returned 0,2. The equivalent --restore input returned invalid state: violates the verified invariant.",
+      "impact": "Direct SQL REPLACE can regress the counter and prevent restart. The normal store uses UPDATE. With recursive triggers off SQLite omits the implicit delete trigger on replacement.",
+      "suggestion": "Test singleton replacement and prevent regression while preserving repeated initialization. Review generated DDL and initialization together."
+    },
+    {
+      "id": "A3",
+      "category": "UI",
+      "location": "frontend/src/components/TodoPage.tsx:19,47,64-71",
+      "reproduction": "Render with empty items and nextId 9007199254740991. Submit x while idle.",
+      "evidence": "listFull is false by inspection. The store rejects add at MAX_ID and the compiled CLI returned the list cannot accept more items for this state.",
+      "impact": "A valid restored list at the ID limit offers Add and suggests retry after permanent failure. Reaching this limit through ordinary use is unlikely.",
+      "suggestion": "Disable add at MAX_ID and distinguish exhaustion from removable capacity. Keep other commands enabled."
+    }
+  ],
+  "purge_candidates": [],
+  "unnecessary_sleeps": [],
+  "dead_code_confirmed": []
+}

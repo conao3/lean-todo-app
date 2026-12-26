@@ -1,0 +1,103 @@
+{
+  "base": "d6b4c9037e815abe935807512eca8081b44569d8",
+  "node": "24.22.3",
+  "lean": "4.35.0",
+  "npm": "11.19.1",
+  "cwd": "frontend",
+  "clock": "perf_counter_ns, wall including npm startup, excludes installation and lake build",
+  "runs": [
+    {
+      "pair": 1,
+      "command": "npm test",
+      "wall_ns": 4200649085,
+      "passed": 12,
+      "failed": 0,
+      "skipped": 0,
+      "exit": 0
+    },
+    {
+      "pair": 1,
+      "command": "npm run test:cli",
+      "wall_ns": 2037276443,
+      "passed": 6,
+      "failed": 0,
+      "skipped": 0,
+      "exit": 0
+    },
+    {
+      "pair": 2,
+      "command": "npm test",
+      "wall_ns": 2123363603,
+      "passed": 12,
+      "failed": 0,
+      "skipped": 0,
+      "exit": 0
+    },
+    {
+      "pair": 2,
+      "command": "npm run test:cli",
+      "wall_ns": 1784894691,
+      "passed": 6,
+      "failed": 0,
+      "skipped": 0,
+      "exit": 0
+    },
+    {
+      "pair": 3,
+      "command": "npm test",
+      "wall_ns": 2450219061,
+      "passed": 12,
+      "failed": 0,
+      "skipped": 0,
+      "exit": 0
+    },
+    {
+      "pair": 3,
+      "command": "npm run test:cli",
+      "wall_ns": 2343085222,
+      "passed": 6,
+      "failed": 0,
+      "skipped": 0,
+      "exit": 0
+    },
+    {
+      "pair": 4,
+      "command": "npm test",
+      "wall_ns": 2038587194,
+      "passed": 12,
+      "failed": 0,
+      "skipped": 0,
+      "exit": 0
+    },
+    {
+      "pair": 4,
+      "command": "npm run test:cli",
+      "wall_ns": 1697008218,
+      "passed": 6,
+      "failed": 0,
+      "skipped": 0,
+      "exit": 0
+    },
+    {
+      "pair": 5,
+      "command": "npm test",
+      "wall_ns": 2357371449,
+      "passed": 12,
+      "failed": 0,
+      "skipped": 0,
+      "exit": 0
+    },
+    {
+      "pair": 5,
+      "command": "npm run test:cli",
+      "wall_ns": 1652226552,
+      "passed": 6,
+      "failed": 0,
+      "skipped": 0,
+      "exit": 0
+    }
+  ],
+  "total_passed": 90,
+  "observed_flakes": [],
+  "total_wall_ns": 22684681518
+}

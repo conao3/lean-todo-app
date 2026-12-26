@@ -1,0 +1,239 @@
+conao3/lean-todo-app at d6b4c9037e815abe935807512eca8081b44569d8
+backend/lakefile.toml targets LeanTodo and todo
+todo reads one JSON Request on stdin and prints one Response with a trailing newline.
+Running without options applies the command. --restore accepts TodoList with done encoded as 0 or 1.
+--contract prints {schema,ddl,spaces}. Application errors are JSON failures.
+See frontend/src/todo.schema.json for exact closed objects and title patterns.
+IDs must be unique and below nextId. Add trims title edges and rejects
+exhausted IDs or capacity. Missing toggle/remove targets are no-ops.
+Frontend / loads getTodos (GET). applyCommand (POST) accepts Command.
+Both resolve to TodoList. TODO_DB_PATH defaults to :memory:.
+Store methods getState() and apply(Command) return TodoList and Promise<TodoList>.
+openDatabase returns initial, save(TodoList) and close().
+SQLite STRICT tables todo_state(singleton,nextId) and todos(id,title,done,position).
+npm scripts generate, check:contract, dev, build, preview, test, test:cli
+
+Lean source declarations in namespace order, including instances and proofs.
+Implicit compiler-generated names omitted.
+
+backend/LeanTodo/Basic.lean
+namespace LeanTodo
+structure Todo where
+  id : Nat
+  title : String
+  done : Bool
+deriving Repr, DecidableEq, Inhabited
+structure TodoList where
+  items : List Todo
+  nextId : Nat
+deriving Repr, Inhabited
+inductive Command where
+  | add (title : String)
+  | toggle (id : Nat)
+  | remove (id : Nat)
+  | clearCompleted
+deriving Repr
+namespace TodoList
+def ids (l : TodoList) : List Nat
+structure Valid (l : TodoList) : Prop where
+  ids_lt : ∀ t ∈ l.items, t.id < l.nextId
+  nodup : l.ids.Nodup
+def empty : TodoList
+theorem empty_valid : empty.Valid
+def add (l : TodoList) (title : String) : TodoList
+def toggle (l : TodoList) (tid : Nat) : TodoList
+def remove (l : TodoList) (tid : Nat) : TodoList
+def clearCompleted (l : TodoList) : TodoList
+theorem add_valid (l : TodoList) (title : String) (h : l.Valid) : (l.add title).Valid
+theorem toggle_valid (l : TodoList) (tid : Nat) (h : l.Valid) : (l.toggle tid).Valid
+theorem remove_valid (l : TodoList) (tid : Nat) (h : l.Valid) : (l.remove tid).Valid
+theorem clearCompleted_valid (l : TodoList) (h : l.Valid) : l.clearCompleted.Valid
+theorem clearCompleted_mem (l : TodoList) (t : Todo) :
+    t ∈ l.clearCompleted.items ↔ t ∈ l.items ∧ t.done = false
+theorem clearCompleted_sublist (l : TodoList) : l.clearCompleted.items.Sublist l.items
+theorem clearCompleted_nextId (l : TodoList) : l.clearCompleted.nextId = l.nextId
+theorem clearCompleted_idempotent (l : TodoList) : l.clearCompleted.clearCompleted = l.clearCompleted
+theorem add_length (l : TodoList) (title : String) :
+    (l.add title).items.length = l.items.length + 1
+theorem toggle_length (l : TodoList) (tid : Nat) :
+    (l.toggle tid).items.length = l.items.length
+theorem remove_removes (l : TodoList) (tid : Nat) : tid ∉ (l.remove tid).ids
+theorem toggle_involutive (l : TodoList) (tid : Nat) : (l.toggle tid).toggle tid = l
+theorem remove_idempotent (l : TodoList) (tid : Nat) :
+    (l.remove tid).remove tid = l.remove tid
+def step (l : TodoList) : Command → TodoList
+  | .add title => l.add title
+  | .toggle tid => l.toggle tid
+  | .remove tid => l.remove tid
+  | .clearCompleted => l.clearCompleted
+theorem step_valid (l : TodoList) (c : Command) (h : l.Valid) : (l.step c).Valid
+instance (l : TodoList) : Decidable l.Valid
+end TodoList
+def VTodoList := { l : TodoList // l.Valid }
+namespace VTodoList
+def empty : VTodoList
+def step (l : VTodoList) (c : Command) : VTodoList
+def ofTodoList? (l : TodoList) : Option VTodoList
+end VTodoList
+end LeanTodo
+
+backend/LeanTodo/Json.lean
+import LeanTodo.Schema
+namespace LeanTodo
+instance : FromJson Todo
+instance : FromJson TodoList
+instance : FromJson Command
+instance : FromJson Request
+instance : FromJson Response
+instance : ToJson Response where
+  toJson
+    | .success state => Json.mkObj [("ok", .bool true), ("state", toJson state)]
+    | .failure error => Json.mkObj [("ok", .bool false), ("error", .str error)]
+def verified (state : TodoList) : Except String VTodoList
+def applyRequest (req : Request) : Except String TodoList
+end LeanTodo
+
+backend/LeanTodo/Persistence.lean
+import LeanTodo.Json
+namespace LeanTodo
+structure TodoRow where
+  id : Nat
+  title : String
+  done : Nat
+class FromRow (α β : Type) where
+  fromRow : α → Except String β
+instance : FromRow TodoRow Todo where
+def Todo.toRow (t : Todo) : TodoRow
+theorem Todo.row_roundtrip (t : Todo) : fromRow t.toRow = .ok t
+def rowDecoder : Schema.Decoder Todo
+def restore (j : Json) : Except String TodoList
+def ddl : String
+end LeanTodo
+
+backend/LeanTodo/Schema.lean
+import Lean.Data.Json
+import LeanTodo.Basic
+namespace LeanTodo
+def maxId : Nat := 9007199254740991
+def maxTodos : Nat := 1000
+def maxTitle : Nat := 200
+def titleSpaces : List Nat
+def normalizeTitle (s : String) : String
+structure Request where
+  state : TodoList
+  command : Command
+inductive Response where
+  | success (state : TodoList)
+  | failure (error : String)
+deriving instance ToJson for Todo
+deriving instance ToJson for TodoList
+namespace Schema
+structure Decoder (α : Type) where
+  schema : Json
+  read : Json → Except String α
+structure Fields (α : Type) where
+  props : List (String × Json)
+  read : Json → Except String α
+def record (ctor : α) : Fields α
+def Fields.field (fs : Fields (α → β)) (name : String) (d : Decoder α) : Fields β
+def Fields.finish (fs : Fields α) : Decoder α
+def ref (name : String) (d : Decoder α) : Decoder α
+def literal (v : Json) : Decoder Unit
+def choice (ds : List (Decoder α)) : Decoder α
+def identifier : Decoder Nat
+def boolean : Decoder Bool
+def text : Decoder String
+def checkedTitle (trim : Bool) (raw : String) :
+    Except String { s : String // s = normalizeTitle raw ∧ (trim = false → raw = s) ∧
+      0 < s.length ∧ s.length ≤ maxTitle ∧ s.contains '\x00' = false }
+def title (trim : Bool) : Decoder String
+def todoFields (ctor : Nat → String → α → β) (done : Decoder α)
+def todo
+def items (d : Decoder Todo) : Decoder (List Todo)
+def state (d : Decoder Todo)
+def todoList
+def variant (tag : String) (ctor : α) : Fields α
+def command : Decoder Command
+def request
+def response : Decoder Response
+def document
+end Schema
+end LeanTodo
+
+backend/LeanTodo.lean
+import LeanTodo.Basic
+import LeanTodo.Json
+import LeanTodo.Persistence
+
+backend/Main.lean
+import LeanTodo
+def run (args : List String) (input : String) : Except String TodoList
+def main (args : List String) : IO Unit
+
+TypeScript exports including generated contract types
+
+frontend/src/components/TodoPage.tsx
+export function TodoPage({ initialList, onCommand }: {
+  initialList: TodoList
+  onCommand: (command: Command) => Promise<TodoList>
+})
+
+frontend/src/routeTree.gen.ts
+export interface FileRoutesByFullPath
+export interface FileRoutesByTo
+export interface FileRoutesById
+export interface FileRouteTypes
+export interface RootRouteChildren
+export const routeTree (generated)
+
+frontend/src/router.tsx
+export function getRouter()
+
+frontend/src/routes/__root.tsx
+export const Route (root)
+
+frontend/src/routes/index.tsx
+export const Route (/)
+
+frontend/src/server/ddl.gen.ts
+export const ddl: string
+
+frontend/src/server/persistence.ts
+export function openDatabase(path: string, executable: string)
+
+frontend/src/server/todo-store.ts
+export function runTodoExecutable(exePath: string, request: string): Promise<string>
+export function createTodoStore(
+  run: (request: string) => Promise<string>,
+  database?: ReturnType<typeof openDatabase>
+)
+export const todoStore: ReturnType<typeof createTodoStore>
+
+frontend/src/server/todo.ts
+export const getTodos (GET)
+export const applyCommand (POST)
+
+frontend/src/todo.gen.ts
+export type Command = { type: "add"; title: string }
+  | { type: "toggle"; id: Id }
+  | { type: "remove"; id: Id }
+  | { type: "clearCompleted" }
+export type Id = number
+export type Request = { state: TodoList; command: Command }
+export type Response = { ok: true; state: TodoList }
+  | { ok: false; error: string }
+export type Title = string
+export type Todo = { id: Id; title: Title; done: boolean }
+export type TodoList = { items: Array<Todo>; nextId: Id }
+
+export const MAX_TITLE_LENGTH = 200
+export const MAX_TODOS = 1000
+export const MAX_ID = 9007199254740991
+export const TITLE_SPACES = new Set([9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288,65279])
+
+frontend/src/todo.ts
+export * from './todo.gen.ts'
+export function normalizeTitle(title: string): string
+export function isValidTitle(title: string): boolean
+export function parseCommand(value: unknown): Command
+export function parseLeanResponse(stdout: string): TodoList
