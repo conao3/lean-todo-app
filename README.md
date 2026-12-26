@@ -23,7 +23,13 @@ backend/    Lean 4 (lake): defines the Todo state machine and proves its invaria
 
 The Lean 4 state machine defines add, toggle, remove, and clear-completed. Starting from a valid state, each operation preserves the ID invariant. A one-shot JSON CLI validates the input and runs the transition. The TanStack Start server serializes commands against the latest successful state, and the frontend displays that state with All, Active, and Completed views.
 
-The web app keeps one list in memory per server process. It is neither user-specific nor stored on disk, and restarting the process empties it.
+One server process owns one SQLite list shared by its visitors. The default database is in memory. Set `TODO_DB_PATH` to an absolute SQLite file path for durable storage. Use Node.js 24 or newer with built-in SQLite.
+
+## Contract and persistence
+
+[LeanTodo.Schema](backend/LeanTodo/Schema.lean) builds typed JSON decoders and JSON Schema from the same fields. [LeanTodo.Persistence](backend/LeanTodo/Persistence.lean) defines SQLite constraints and the row decoder. The server commits each validated snapshot in a transaction before exposing it. It stores list order and the next ID separately from item identity. Lean verifies restored rows before the server accepts commands.
+
+After editing the contract, run `lake build` in `backend/` and `npm run generate` in `frontend/`. Commit the generated [JSON Schema](frontend/src/todo.schema.json), [TypeScript types](frontend/src/todo.gen.ts), and [SQLite DDL](frontend/src/server/ddl.gen.ts). The schema root accepts a CLI request or response. The web server validates commands and responses against its definitions. Lean and the web response parser also check ID uniqueness and ordering relative to `nextId`, which require comparisons across fields.
 
 ## Proven properties
 
@@ -71,6 +77,8 @@ lake build
 ```sh
 cd frontend
 npm ci
+npm run check:contract
+npm exec -- tsc --noEmit
 npm test
 npm run test:cli # uses the executable built in backend/
 npm run build

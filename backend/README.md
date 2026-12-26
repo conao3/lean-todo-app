@@ -23,3 +23,18 @@ does not reset `nextId`, and is idempotent.
 
 Run the CLI regression tests with `cd ../frontend && npm run test:cli` after
 building the executable.
+
+## Schema boundaries
+
+Objects require exactly the declared fields. IDs and `nextId` are integers
+from 0 through 9007199254740991. Stored titles must already be trimmed and
+cannot contain NUL. A list holds up to 1,000 items. Adding at capacity or
+with an exhausted ID counter fails. Other commands remain available.
+
+`todo --contract` prints the JSON Schema, SQLite DDL and title whitespace
+code points used by `npm run generate` in the frontend. `todo --restore`
+reads a list snapshot with SQLite integer flags in place of JSON booleans.
+It checks the field constraints, decodes flags through `FromRow`, then
+checks the list invariant. `Todo.row_roundtrip` proves that encoding and
+decoding a todo row preserves the todo. The SQLite engine, JSON parser
+and TypeScript runtime are covered by integration tests.

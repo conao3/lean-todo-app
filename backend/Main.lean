@@ -1,21 +1,21 @@
 import LeanTodo
-import Lean.Data.Json
 
 open Lean LeanTodo
 
-def errorJson (msg : String) : Json :=
-  Json.mkObj [("ok", Json.bool false), ("error", Json.str msg)]
+def run (args : List String) (input : String) : Except String TodoList := do
+  let j ← Json.parse input
+  match args with
+  | [] => applyRequest (← fromJson? j)
+  | ["--restore"] => restore j
+  | _ => throw "unknown option"
 
-def main : IO Unit := do
+def main (args : List String) : IO Unit := do
+  if args == ["--contract"] then
+    IO.println (Json.mkObj [("schema", Schema.document), ("ddl", .str ddl),
+      ("spaces", toJson titleSpaces)]).compress
+    return
   let input ← (← IO.getStdin).readToEnd
-  let out : Json :=
-    match Json.parse input with
-    | .error e => errorJson s!"parse error: {e}"
-    | .ok j =>
-      match (fromJson? j : Except String Request) with
-      | .error e => errorJson e
-      | .ok req =>
-        match VTodoList.ofTodoList? req.state with
-        | none => errorJson "invalid state: violates the verified invariant"
-        | some vl => Json.mkObj [("ok", Json.bool true), ("state", toJson (vl.step req.command).val)]
-  IO.println out.compress
+  let response := match run args input with
+    | .ok state => Response.success state
+    | .error msg => Response.failure msg
+  IO.println (toJson response).compress
