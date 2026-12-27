@@ -1,86 +1,60 @@
 <p align="center"><img src="docs/assets/banner.png" alt="todo-app: A Todo app with a Lean 4-verified state-transition core and a TanStack Start + React frontend" width="880"></p>
-
 <p align="center"><strong>A Todo app with a Lean 4-verified state-transition core and a TanStack Start + React frontend</strong></p>
-
 <p align="center"><a href="LICENSE"><img src="https://img.shields.io/github/license/conao3/lean-todo-app" alt="License"></a> <a href="https://github.com/conao3/lean-todo-app/stargazers"><img src="https://img.shields.io/github/stars/conao3/lean-todo-app?style=flat" alt="GitHub stars"></a></p>
-
-<p align="center"><a href="#architecture">Architecture</a> | <a href="#proven-properties">Proven properties</a> | <a href="#development-environment">Development environment</a> | <a href="#backend-lean-4">Backend</a> | <a href="#frontend-tanstack-start">Frontend</a></p>
-
+<p align="center"><a href="#quick-start">Quick start</a> | <a href="#proven-properties">Proven properties</a> | <a href="#architecture">Architecture</a> | <a href="#license">License</a></p>
 <h1>todo-app</h1>
 
-A Todo app whose state-transition core is **verified in Lean 4**, with a TanStack Start + React frontend.
+Web applications usually guard domain invariants with scattered runtime checks and example-based tests while frontend types, API schemas, and database DDL drift apart. `todo-app` moves its entire state-transition core into Lean 4 so every transition is machine-checked at compile time by `lake build`. A single `LeanTodo.Schema` definition generates the JSON Schema, TypeScript types, and SQLite DDL consumed by the TanStack Start and React frontend.
 
-<img src="images/todo.png" width="832" alt="The lean-todo screen: an input to add a todo, and a list with two open and two completed items">
+<p align="center"><img src="images/todo.png" width="832" alt="The lean-todo screen: an input to add a todo, and a list with two open and two completed items"></p>
 
-The screenshot shows the app with sample data.
+## Quick start
 
-## Architecture
+Enter the Nix flake development shell, verify and build the Lean 4 backend, validate the generated contract, and start the frontend dev server:
 
+```bash
+git clone https://github.com/conao3/lean-todo-app.git
+cd lean-todo-app
+nix develop
+(cd backend && lake build)
+(cd frontend && npm ci && npm run check:contract && npm run dev)
 ```
-frontend/   TanStack Start + React: UI and HTTP
-backend/    Lean 4 (lake): defines the Todo state machine and proves its invariants
+
+You can also start the local session with `devo session start-session`.
+
+By default, persistence runs against Node.js 24+ built-in SQLite in memory. Set `TODO_DB_PATH` to persist todos to a file on disk:
+
+```bash
+TODO_DB_PATH=./todos.sqlite npm run dev
 ```
-
-The Lean 4 state machine defines add, toggle, remove, and clear-completed. Starting from a valid state, each operation preserves the ID invariant. A one-shot JSON CLI validates the input and runs the transition. The TanStack Start server serializes commands against the latest successful state, and the frontend displays that state with All, Active, and Completed views.
-
-One server process owns one SQLite list shared by its visitors. The default database is in memory. Set `TODO_DB_PATH` to an absolute SQLite file path for durable storage. Use Node.js 24 or newer with built-in SQLite.
-
-## Contract and persistence
-
-[LeanTodo.Schema](backend/LeanTodo/Schema.lean) builds typed JSON decoders and JSON Schema from the same fields. [LeanTodo.Persistence](backend/LeanTodo/Persistence.lean) defines SQLite constraints and the row decoder. The server commits each validated snapshot in a transaction before exposing it. It stores list order and the next ID separately from item identity. Lean verifies restored rows before the server accepts commands.
-
-After editing the contract, run `lake build` in `backend/` and `npm run generate` in `frontend/`. Commit the generated [JSON Schema](frontend/src/todo.schema.json), [TypeScript types](frontend/src/todo.gen.ts), and [SQLite DDL](frontend/src/server/ddl.gen.ts). The schema root accepts a CLI request or response. The web server validates commands and responses against its definitions. Lean and the web response parser also check ID uniqueness and ordering relative to `nextId`, which require comparisons across fields.
 
 ## Proven properties
 
-The invariant `Valid` requires unique todo IDs and requires every ID to be below `nextId`. Add increments `nextId`, and all other commands leave it unchanged, so deleted IDs are not reused within a list’s history.
+All proofs live in `backend/LeanTodo/*` and are checked automatically by `lake build` (see [`backend/README.md`](backend/README.md) for the full specification):
 
-```
--- Safety: every operation preserves the Valid invariant
-empty_valid / add_valid / toggle_valid / remove_valid / clearCompleted_valid / step_valid
+| Property group | What Lean 4 proves |
+| --- | --- |
+| `Valid` state invariant | Every todo ID is unique, strictly less than `nextId`, and never reused |
+| Functional correctness | Core transitions preserve `Valid` and produce the exact expected list updates |
+| Algebraic laws | `toggle` is involutive; `remove` and `clearCompleted` are idempotent |
 
--- Functional correctness
-add_length               (l.add title).items.length = l.items.length + 1
-toggle_length            toggle preserves the item count
-remove_removes           the removed ID is gone from the list
-clearCompleted_mem       exactly the active items remain
-clearCompleted_sublist   remaining items keep their relative order
-clearCompleted_nextId    the next ID is unchanged
+## Architecture
 
--- Algebraic properties
-toggle_involutive          toggling the same ID twice returns the original list
-remove_idempotent          removing twice equals removing once
-clearCompleted_idempotent  clearing twice equals clearing once
-```
+`LeanTodo.Schema` acts as the single source of truth across backend verification, frontend typing, and storage:
 
-`lake build` succeeding means these hold for all inputs, checked at compile time.
+| Path | Role |
+| --- | --- |
+| `backend/LeanTodo/*` | Lean 4 state-transition core, formal proofs, and schema definitions |
+| `frontend/src/todo.schema.json` | JSON Schema generated from `LeanTodo.Schema` |
+| `frontend/src/todo.gen.ts` | TypeScript types generated from `LeanTodo.Schema` |
+| `frontend/src/server/ddl.gen.ts` | SQLite DDL generated from `LeanTodo.Schema` |
 
-## Development environment
+### Key capabilities
 
-The flake devShell pins lean4 (with lake) and Node.js.
+- **Compile-time verification**: broken invariants or algebraic regressions fail `lake build` before the app runs.
+- **Contract drift check**: `npm run check:contract` verifies that generated frontend artifacts match `LeanTodo.Schema`.
+- **Zero-dependency SQLite**: uses Node.js 24+ built-in SQLite with in-memory default and `TODO_DB_PATH` file support.
 
-```sh
-nix develop
-```
+## License
 
-With direnv, copy `.envrc.example` to `.envrc`. `devo.yaml` launches backend + frontend together (see `devo session start-session`); the frontend is served via portless at `https://lean-todo.localhost`.
-
-## backend (Lean 4)
-
-```sh
-cd backend
-lake build
-```
-
-## frontend (TanStack Start)
-
-```sh
-cd frontend
-npm ci
-npm run check:contract
-npm exec -- tsc --noEmit
-npm test
-npm run test:cli # uses the executable built in backend/
-npm run build
-npm run dev      # http://localhost:3000
-```
+Licensed under the [Apache License 2.0](LICENSE). Maintained by `conao3`.
